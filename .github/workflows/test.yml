@@ -6,6 +6,10 @@ on:
       - master
       - main
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -17,14 +21,24 @@ jobs:
           otp-version: "29"
           gleam-version: "1.19.2"
           rebar3-version: "3"
-          # elixir-version: "1"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: gleam deps download
-      - run: gleam test
       - run: gleam format --check src test
-      - run: gleam test --target javascript
+      - name: Test and compare coverage on Erlang and Node.js
+        run: gleam run -m penlight -- --compare --json coverage/comparison.json --no-color
+      - name: Coverage summary
+        if: always()
+        run: python3 .github/coverage_summary.py coverage/comparison.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: penlight-coverage
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 30
       - run: python3 test/integration/run.py
       - run: python3 test/integration/run.py
         env:

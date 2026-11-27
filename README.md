@@ -306,6 +306,22 @@ are plain rows. Failed tests expose an expandable diagnostic, open by default.
 foreign backends. Run `gleam run -m penlight -- --compare` there to see a Node-only
 failure and different covered branches, while the other tests pass on both.
 
+## Coverage in GitHub Actions
+
+The workflow in `.github/workflows/test.yml` runs on pushes to `main` or
+`master`, pull requests, and manual runs via **Actions → test → Run workflow**.
+A pull request is not required.
+
+Each run compares Erlang and Node.js. Its **Summary** shows passing/failing tests,
+line coverage for each target, and coverage by module. The **penlight-coverage**
+artifact contains the complete HTML comparison, both individual reports, assets,
+and JSON results. Download and extract it, then open `index.html`; keep the
+extracted directory intact. Artifacts are retained for 30 days.
+
+Summary and artifact steps also run after a test failure, so available failure
+reports remain accessible. GitHub Actions displays the Markdown summary directly;
+the interactive HTML report is downloaded, not hosted as a website.
+
 ## Publishing
 
 The first release is prepared as `0.1.0`. The configured source repository is
