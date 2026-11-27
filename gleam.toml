@@ -1,0 +1,18 @@
+name = "penlight"
+version = "0.1.0"
+description = "A Gleam test runner for Erlang and Node.js with rich assertions, terminal and HTML coverage, and cross-target comparison."
+gleam = ">= 1.19.0"
+licences = ["Apache-2.0"]
+target = "erlang"
+
+[repository]
+type = "github"
+user = "altenwald"
+repo = "penlight"
+
+[dependencies]
+gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+
+[javascript]
+source_maps = true
+runtime = "node"

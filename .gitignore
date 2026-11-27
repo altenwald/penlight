@@ -1,0 +1,10 @@
+*.beam
+*.ez
+build/
+erl_crash.dump
+
+coverage/
+
+__pycache__/
+*.pyc
+.DS_Store
