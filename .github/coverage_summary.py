@@ -43,7 +43,7 @@ def render(path):
         differences = "Source changed" if module["sourceChanged"] else len(module["coverageDifferent"])
         print(f"| {escape(module['source'])} | {values[0]} | {values[1]} | {differences} |")
     print("\nOTP and V8 instrument different executable lines; each percentage uses its own denominator.")
-    print("\nDownload **penlight-coverage** from this run's Artifacts section, extract it and open `index.html`. Keep all extracted files together. Reports are retained for 30 days.")
+    print("\n[Browse coverage and test results](https://altenwald.github.io/penlight/). The site shows the latest deployed main run; pull request reports are summarized above.")
 
 
 if __name__ == "__main__":

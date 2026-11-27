@@ -313,14 +313,19 @@ The workflow in `.github/workflows/test.yml` runs on pushes to `main` or
 A pull request is not required.
 
 Each run compares Erlang and Node.js. Its **Summary** shows passing/failing tests,
-line coverage for each target, and coverage by module. The **penlight-coverage**
-artifact contains the complete HTML comparison, both individual reports, assets,
-and JSON results. Download and extract it, then open `index.html`; keep the
-extracted directory intact. Artifacts are retained for 30 days.
+line coverage for each target, and coverage by module.
 
-Summary and artifact steps also run after a test failure, so available failure
-reports remain accessible. GitHub Actions displays the Markdown summary directly;
-the interactive HTML report is downloaded, not hosted as a website.
+**[Browse the coverage report and test results](https://altenwald.github.io/penlight/)**
+
+Pushes and manual runs on `main` publish the report to GitHub Pages. The website
+includes both targets, source highlighting, failure diagnostics, full test output,
+the tested commit, and a link to the Actions run. No download or PR is required.
+The site shows the latest deployed main run. Pull requests generate an Actions
+summary but do not replace the public site.
+
+Available reports are published even when tests fail. If setup fails before a
+report can be generated, the previous site remains available; check its commit
+and Actions link for freshness.
 
 ## Publishing
 

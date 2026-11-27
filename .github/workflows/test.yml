@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   test:
+    outputs:
+      pages: ${{ steps.pages-upload.outcome }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -27,18 +29,23 @@ jobs:
       - run: gleam deps download
       - run: gleam format --check src test
       - name: Test and compare coverage on Erlang and Node.js
-        run: gleam run -m penlight -- --compare --json coverage/comparison.json --no-color
+        shell: bash
+        run: |
+          mkdir -p coverage
+          set -o pipefail
+          gleam run -m penlight -- --compare --json coverage/comparison.json --no-color 2>&1 | tee coverage/test-output.txt
       - name: Coverage summary
         if: always()
         run: python3 .github/coverage_summary.py coverage/comparison.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload coverage reports
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Prepare coverage website
+        if: always() && hashFiles('coverage/index.html') != ''
+        run: python3 .github/prepare_pages.py
+      - name: Upload coverage website
+        id: pages-upload
+        if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && hashFiles('coverage/index.html') != ''
+        uses: actions/upload-pages-artifact@v4
         with:
-          name: penlight-coverage
           path: coverage/
-          if-no-files-found: warn
-          retention-days: 30
       - run: python3 test/integration/run.py
       - run: python3 test/integration/run.py
         env:
@@ -46,3 +53,22 @@ jobs:
       - run: python3 test/integration/node_coverage.py
       - run: python3 test/integration/highlight.py
       - run: python3 test/integration/compare.py
+
+  deploy:
+    needs: test
+    if: always() && needs.test.outputs.pages == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: coverage-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Publish coverage website
+        id: deployment
+        uses: actions/deploy-pages@v4
