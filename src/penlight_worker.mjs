@@ -10,6 +10,7 @@ process.once('message', async ({ mode, module, name, coverage: enabled = false }
       return;
     }
     if (enabled) {
+      process.env.PENLIGHT_ACTIVE_COVERAGE = "1";
       const { Session } = await import('node:inspector/promises');
       session = new Session(); session.connect();
       await session.post('Profiler.enable');

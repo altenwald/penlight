@@ -1,0 +1,6 @@
+name = "pylae_benchmark"
+version = "0.1.0"
+[dependencies]
+penlight = { path = "../.." }
+pylae = { path = "../../../pylae" }
+gleam_stdlib = ">= 1.0.0 and < 2.0.0"

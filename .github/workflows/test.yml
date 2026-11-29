@@ -55,6 +55,7 @@ jobs:
       - run: python3 test/integration/node_coverage.py
       - run: python3 test/integration/highlight.py
       - run: python3 test/integration/parity.py
+      - run: python3 test/integration/benchmarks.py
       - run: python3 test/integration/compare.py
 
   deploy:

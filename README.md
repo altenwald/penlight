@@ -352,6 +352,159 @@ JSON exports now use schema version `2`. Consumers must read the labelled `value
 `expected` and `actual` fields. Existing public zero-argument `_test` functions
 remain discoverable, including tests originally run by gleeunit.
 
+## Benchmarks
+
+`penlight/benchmark` measures synchronous callbacks on Erlang and Node.js. The
+engine, statistics, reports and historical comparisons are shared Gleam. Run
+benchmarks as their own program, with coverage disabled; test-runner durations
+are not benchmark measurements.
+
+```gleam
+import gleam/int
+import gleam/list
+import penlight/benchmark as bench
+
+pub fn main() {
+  // Preparation is outside the timed callback.
+  let input = [8, 3, 7, 1, 9, 2]
+  bench.run([
+    bench.new("sort", fn() { list.sort(input, int.compare) })
+    |> bench.workload("six-integers-v1"),
+  ])
+}
+```
+
+Return the computed result: Penlight makes it observable through a small native
+sink. Every callback invocation includes loop, call and sink overhead. No empty
+loop estimate is subtracted. Very small operations should be interpreted with
+that overhead in mind; compiler/JIT optimizations still apply.
+
+For an input matrix, use `bench.inputs([bench.Input("small-v1", data), ...],
+[bench.Function("sort", sort_function), ...])`. Every input × function pair becomes
+a named scenario with its own calibration and samples. The input label becomes
+the workload identifier; change it when the input data changes. See
+[`examples/benchmark_demo`](examples/benchmark_demo).
+
+For resources, `bench.with_setup(name, setup, action, cleanup)` prepares a value
+once per scenario and passes it to each invocation. Setup and cleanup are outside
+timing. Cleanup is attempted after measurement failures as well as success. If
+setup itself throws, it is responsible for releasing partially acquired resources.
+Mutable state persists between invocations: reset it in the callback if that is
+part of the operation, or benchmark immutable inputs. There are no hidden
+per-invocation setup hooks.
+
+### Measurement and statistics
+
+Each scenario runs a pilot calibration, warmup, post-warmup calibration, then
+fixed-size measured batches. Calibration doubles the number of invocations until
+the target batch duration or iteration limit is reached. The final calibration
+accounts for code that becomes faster during warmup. Calibration and warmup
+observations are retained separately and excluded from reported statistics.
+
+Defaults are **30 samples**, **1000 ms warmup**, **50 ms target batch duration**,
+**10 million maximum invocations per batch**, and a **30-second timed-work budget
+per scenario**. The budget is checked between batches and excludes setup,
+metadata collection and formatting; one slow batch can overrun it. A synchronous
+callback that never returns cannot be interrupted by this engine. Use a process
+supervisor or shell timeout for an external wall-clock limit.
+
+Reports show median/mean time per operation, operations/s from the median, sample
+standard deviation (`n - 1`), coefficient of variation, min/max, median absolute
+deviation and p95 using the nearest-rank method. **p95 is a percentile of batch
+means, not individual request latencies.** All samples are retained, including GC
+and other outliers. CV above 10% and unusually short batches produce descriptive
+warnings, not test failures. These statistics do not establish significance or
+independence of samples.
+
+A callback can process an entire corpus. Use `bench.operations(case, count)` to
+state how many logical operations it performs, and
+`bench.units(case, [Unit("bytes", byte_count), Unit("tokens", token_count)])`
+(import `Unit` from `penlight/benchmark/types`) for throughput. Units are amounts
+**per callback invocation**, not per logical operation. `bytes` also displays
+MB/s using 1 MB = 1,000,000 bytes. Change the workload identifier when the corpus,
+algorithm semantics or validation changes.
+
+### Run, save and compare
+
+```sh
+# Validate callbacks, setup and cleanup once; no measurements or files.
+gleam run -m my_bench -- --check
+
+# A baseline, saved under a deliberate name.
+gleam run -m my_bench -- --output benchmarks/main.json \
+  --html benchmarks/main.html --label main --revision "$(git rev-parse HEAD)" \
+  --environment workstation-a-default-build
+
+# A later run, compared to that baseline without overwriting it.
+gleam run -m my_bench -- --baseline benchmarks/main.json \
+  --output benchmarks/change.json --html benchmarks/change.html \
+  --label change --revision "$(git rev-parse HEAD)" \
+  --environment workstation-a-default-build
+
+# Compare saved runs without executing benchmark callbacks again.
+gleam run -m penlight/benchmark -- \
+  --compare benchmarks/main.json benchmarks/change.json --html benchmarks/diff.html
+```
+
+Use `--target javascript` before `--` to run on Node. Other options include
+`--filter TEXT`, `--samples N`, `--warmup-ms N`, `--sample-ms N`,
+`--max-iterations N` and `--max-case-ms N`; `--help` lists them. Invalid options or
+archive/file errors exit 2; scenario/measurement errors exit 1. Timing differences
+do not change the exit code. By default there is only console output.
+
+JSON and HTML output paths must be new files. Saved baselines are immutable by
+this API: choose a fresh filename for each run, and retain both sides of a
+comparison. Archives use independent **benchmark schema 1**, not test-result
+schema 2. They store raw batch durations and invocation counts for every phase,
+settings, units, workload identifiers, descriptive statistics, UTC timestamp,
+labels/revisions and runtime/OS/architecture/CPU/compiler metadata. Inputs and
+executable callbacks are not serialized. Loaders validate the schema and samples
+and recompute statistics from raw observations.
+
+The comparison reports current/baseline median ratios and percentage changes;
+positive percentages mean slower. Changed settings, environment, workload,
+operation counts or units are marked **incompatible**, without a performance
+verdict. Missing scenarios are shown as new/removed. A workload identifier is
+required for historical comparison. Cross-target archives can be inspected together,
+but Erlang and Node results are not labelled equivalent environments.
+
+Use the environment label to identify the machine and build settings that native
+metadata cannot establish. Matching metadata alone does not guarantee identical
+power settings, background load or scheduling. Repeat complete runs on an idle
+machine, keep the same corpus and configuration, and examine variability before
+drawing conclusions. Cases execute sequentially in the same process; this initial
+engine does not launch independent process replicas, force GC, measure memory or
+BEAM reductions, or provide statistical significance tests or CI regression gates.
+
+The programmatic API exposes `bench.measure(cases, settings)` and
+`bench.check(cases)`. `bench.defaults()` returns a `Settings` record from
+`penlight/benchmark/types`. `penlight/benchmark/report` exposes encoding, loading,
+exclusive saving, comparison, console text and standalone HTML rendering.
+
+### Pylae and design references
+
+[`examples/pylae_benchmark`](examples/pylae_benchmark) adapts the existing SQL lexer
+and parser corpora from Pylae, preserves successful-result checks, and prepares
+the lexer context and throughput counts outside measurement. It references a
+sibling Pylae checkout without changing that repository. The current Pylae lexer
+and parser depend on Erlang-only externals, so this example is **Erlang-only**;
+Penlight's engine and the standalone input-matrix example run on both targets.
+
+The design borrows conventions, not implementations:
+
+- [Benchee](https://github.com/bencheeorg/benchee): named scenarios, input matrices,
+  lifecycle hooks, separate collection/formatting, and saved runs.
+- [Gleamy Bench](https://hex.pm/packages/gleamy_bench/0.5.0/files/README.md): a Gleam
+  input × function API. [Glychee](https://hexdocs.pm/glychee/) illustrates a Benchee
+  wrapper; Penlight keeps its engine in Gleam for both targets.
+- [Bmark](https://bmark.hexdocs.pm/Bmark.html): a separate command to compare saved runs.
+- [Criterion.rs](https://bheisler.github.io/criterion.rs/book/user_guide/command_line_options.html):
+  explicit baselines and a correctness-only benchmark mode.
+- [BenchmarkDotNet](https://benchmarkdotnet.org/articles/guides/how-it-works.html):
+  explicit pilot, warmup and workload phases.
+- [pyperf](https://pyperf.readthedocs.io/en/latest/api.html): raw measurements and
+  environment metadata in persistent result files.
+
 ## Execution and coverage semantics
 
 - Tests run sequentially in separate monitored Erlang processes or Node child processes, with a per-test timeout (default 5000 ms). A failure does not stop subsequent tests.
@@ -415,6 +568,7 @@ python3 test/integration/node_coverage.py
 python3 test/integration/compare.py
 python3 test/integration/highlight.py
 python3 test/integration/parity.py
+python3 test/integration/benchmarks.py
 ```
 
 Static report CSS, browser scripts, fonts and images live in `assets/report/`. After changing them, regenerate the asset bundles for both runtimes:

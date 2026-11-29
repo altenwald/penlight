@@ -1,7 +1,9 @@
 //// Fixed observations rendered by both targets for the parity integration check.
 
+import benchmark_archive_test
 import gleam/io
 import gleam/list
+import penlight/benchmark/report as benchmarks
 import penlight/internal/compare
 import penlight/internal/report
 import penlight/internal/value as v
@@ -39,5 +41,12 @@ pub fn main() {
         }),
       )
     })
-  io.println(v.encode(v.Array(rendered)))
+  let assert Ok(benchmark_report) =
+    benchmarks.decode(benchmarks.encode(benchmark_archive_test.fixture()))
+  let benchmark_html =
+    benchmarks.html(
+      benchmark_report,
+      benchmarks.compare(benchmark_report, benchmark_report),
+    )
+  io.println(v.encode(v.Array([v.Text(benchmark_html), ..rendered])))
 }
