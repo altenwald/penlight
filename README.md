@@ -6,7 +6,7 @@
 
 **Run tests. Illuminate coverage.**
 
-A Gleam test runner for Erlang/OTP and JavaScript on Node.js, with native Gleam assertions, optional line coverage, an interactive terminal explorer and HTML reports.
+A Gleam test and benchmark runner for Erlang/OTP and JavaScript on Node.js, with native Gleam assertions, optional line coverage, an interactive terminal explorer, HTML reports and historical benchmark comparisons.
 
 ## Installation
 
