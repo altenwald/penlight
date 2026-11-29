@@ -10,16 +10,24 @@ A Gleam test runner for Erlang/OTP and JavaScript on Node.js, with native Gleam 
 
 ## Installation
 
+Install the published release from [Hex](https://hex.pm/packages/penlight):
+
 ```sh
 gleam add --dev penlight
 ```
 
-For a local checkout, use a path dependency instead:
+To try changes available on GitHub that have not yet been released on Hex,
+replace the `penlight` entry in your existing `[dev_dependencies]` section with:
 
 ```toml
 [dev_dependencies]
-penlight = { path = "../penlight" }
+penlight = { git = "https://github.com/altenwald/penlight.git", ref = "main" }
 ```
+
+Use a full commit SHA from GitHub instead of `main` to pin a specific revision.
+Gleam downloads the repository automatically; no manual clone or adjacent
+`../penlight` directory is needed. Run `gleam deps download` after changing the
+dependency. See the [Gleam Git dependency reference](https://gleam.run/documentation/gleam-toml-reference/#git-dependencies).
 
 In `test/<package_name>_test.gleam`, replace the existing runner's `main`
 (for example, `gleeunit.main()`) with:
@@ -426,10 +434,10 @@ and Actions link for freshness.
 
 ## Publishing
 
-The first release is prepared as `0.1.0`. The configured source repository is
-`https://github.com/altenwald/penlight`; ensure it exists and contains the release
-sources and `assets/logo.png` on its `main` branch before publishing. The README
-uses the hosted logo so it also renders on HexDocs. No release has been uploaded by these instructions.
+Before publishing a new release, update the version in `gleam.toml` and ensure
+`https://github.com/altenwald/penlight` contains the release sources and
+`assets/logo.png` on its `main` branch. The README uses the hosted logo so it
+also renders on HexDocs.
 
 ```sh
 gleam format --check
