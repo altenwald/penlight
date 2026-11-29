@@ -15,8 +15,9 @@ One lexer callback processes the original 20-statement corpus, one parser callba
 the original 10-statement corpus. Context, byte counts and token counts are prepared
 before timing. Both callbacks assert successful results and return them to the sink.
 Penlight reports per-statement time and statements/s; the lexer additionally reports
-tokens/s and decimal MB/s. Corpus identity is versioned with `workload`; update it
-when inputs or their interpretation change.
+tokens/s and decimal MB/s. The work counts are declared by this example; Penlight
+does not count tokens or statements. Corpus identity is versioned with `workload`;
+update it when inputs or their interpretation change.
 
 This example was verified on Erlang. The current Pylae lexer/parser require
 Erlang-only externals and cannot compile for Node. The benchmark engine itself is

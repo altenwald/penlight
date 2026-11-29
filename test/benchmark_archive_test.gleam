@@ -30,10 +30,10 @@ pub fn fixture() {
     settings,
     [
       CaseResult(
-        "lexer",
-        "sql-v1",
+        "transform",
+        "batch-v1",
         10,
-        [Unit("bytes", 100.0)],
+        [Unit("records", 100.0)],
         Measurements(
           2,
           [Sample(1, 1.0)],
@@ -91,9 +91,9 @@ pub fn benchmark_historical_comparison_test() {
     && compared.reasons == ["environment differs"]
   let renamed = Report(..current, cases: [CaseResult(..faster, name: "new")])
   assert report.compare(old, renamed) |> list.map(fn(c) { c.status })
-    == ["removed", "new"]
+    == ["new", "removed"]
   let changed =
-    Report(..current, cases: [CaseResult(..faster, workload: "sql-v2")])
+    Report(..current, cases: [CaseResult(..faster, workload: "batch-v2")])
   let assert [compared] = report.compare(old, changed)
   assert compared.status == "incompatible"
     && compared.reasons == ["workload differs"]
@@ -104,7 +104,7 @@ pub fn benchmark_reports_test() {
   let assert [c] = original.cases
   let original =
     Report(..original, label: "<script>", cases: [
-      CaseResult(..c, name: "<lexer>"),
+      CaseResult(..c, name: "<transform>"),
     ])
   let html = report.html(original, report.compare(original, original))
   assert string.contains(html, "&lt;script&gt;")
@@ -112,7 +112,7 @@ pub fn benchmark_reports_test() {
   assert string.contains(html, "Raw observations")
     && string.contains(html, "Historical comparison")
   let output = report.terminal(original)
-  assert string.contains(output, "bytes/s: 50000.0")
+  assert string.contains(output, "records/s: 50000.0")
   assert string.contains(output, "5000.0 ops/s")
   let assert Ok(raw) = v.parse(report.encode(original))
   let assert [case_value] = v.array(raw, "cases")

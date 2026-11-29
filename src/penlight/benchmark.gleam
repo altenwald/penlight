@@ -24,7 +24,7 @@ type Prepared {
   Prepared(action: fn() -> Nil, cleanup: fn() -> Nil)
 }
 
-/// One invocation is one operation unless `operations` specifies a corpus size.
+/// One invocation is one operation unless `operations` specifies a batch size.
 /// Return the result to make it observable to the runtime. Callbacks must be synchronous.
 pub fn new(name: String, action: fn() -> a) -> Case {
   with_setup(name, fn() { Nil }, fn(_) { action() }, fn(_) { Nil })
@@ -44,7 +44,7 @@ pub fn with_setup(
   })
 }
 
-/// Number of logical operations performed by each callback (e.g. SQL statements).
+/// Number of logical operations performed by each callback (e.g. items in a batch).
 pub fn operations(c: Case, count: Int) -> Case {
   Case(..c, operations: count)
 }
@@ -54,7 +54,8 @@ pub fn workload(c: Case, id: String) -> Case {
   Case(..c, workload: id)
 }
 
-/// Throughput units per callback, e.g. Unit("bytes", 1024.0), Unit("tokens", 30.0).
+/// Optional, caller-defined work units per invocation, e.g. Unit("records", 100.0).
+/// No application-specific units are measured or inferred by the engine.
 pub fn units(c: Case, units: List(Unit)) -> Case {
   Case(..c, units: units)
 }

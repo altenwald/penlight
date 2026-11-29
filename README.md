@@ -416,13 +416,20 @@ and other outliers. CV above 10% and unusually short batches produce descriptive
 warnings, not test failures. These statistics do not establish significance or
 independence of samples.
 
-A callback can process an entire corpus. Use `bench.operations(case, count)` to
-state how many logical operations it performs, and
-`bench.units(case, [Unit("bytes", byte_count), Unit("tokens", token_count)])`
-(import `Unit` from `penlight/benchmark/types`) for throughput. Units are amounts
-**per callback invocation**, not per logical operation. `bytes` also displays
-MB/s using 1 MB = 1,000,000 bytes. Change the workload identifier when the corpus,
-algorithm semantics or validation changes.
+The standard metrics are time per operation, operations/s and variability. One
+callback invocation is one operation by default. If a callback processes a batch,
+use `bench.operations(case, count)` to declare its number of logical operations.
+
+Additional work units are optional and defined by the application. For example,
+`bench.units(case, [Unit("records", 100.0)])` reports records/s for a callback that
+processes 100 records (import `Unit` from `penlight/benchmark/types`). Other
+benchmarks might declare messages, images, requests or bytes. Penlight does not
+infer these amounts or impose domain-specific metrics; a benchmark without units
+reports only the standard metrics.
+
+Unit amounts are **per callback invocation**, not per logical operation. The
+`bytes` unit also displays MB/s using 1 MB = 1,000,000 bytes. Change the workload
+identifier when inputs, operation semantics or validation change.
 
 ### Run, save and compare
 
