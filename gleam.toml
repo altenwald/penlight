@@ -1,5 +1,5 @@
 name = "penlight"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Gleam test runner for Erlang and Node.js with native Gleam assertions, terminal and HTML coverage, and cross-target comparison."
 gleam = ">= 1.19.0"
 licences = ["Apache-2.0"]

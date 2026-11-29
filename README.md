@@ -311,7 +311,7 @@ foreign exceptions is runtime-specific. It does not catch asynchronous Promise
 rejections, exceptions in other processes or timeouts. Keep only the operation
 expected to fail inside the callback; perform assertions on its result outside.
 
-### Unreleased migration from Penlight 0.1.0
+### Migrating to Penlight 0.2.0 from 0.1.0
 
 **Breaking changes:** coverage and reports are now opt-in; add `--coverage` and
 `--html PATH` (or configure them) to retain the previous reporting behavior.
