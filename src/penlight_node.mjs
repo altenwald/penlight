@@ -1,30 +1,9 @@
-import { options } from './penlight_config.mjs';
+// Node-specific compilation, isolation, V8 instrumentation and source maps.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
-import readline from 'node:readline';
 import { readModule, addCoverage, diagnostic } from './penlight_maps.mjs';
-import { writeReport, percent } from './penlight_report.mjs';
-
-const help = `Penlight · Run tests. Illuminate coverage.
-Usage: gleam run --target javascript -m penlight -- [options]
-  --coverage / --no-coverage  Enable/disable coverage (default off)
-  --config PATH       Read settings (default optional penlight.json)
-  --no-config         Ignore configuration files
-  --compare / --no-compare  Compare Erlang and Node.js
-  --json PATH         Export structured results
-  --filter TEXT       Match module/function names
-  --timeout MS        Per-test timeout (default 5000)
-  --min-coverage N    Fail below this percentage (0–100)
-  --html PATH / --no-html  Optional HTML report (default off)
-  --no-json           Disable configured JSON export
-  --no-tui            Disable configured explorer
-  --color             Override configured color/NO_COLOR
-  --tui               Browse source coverage interactively
-  --no-color          Plain terminal output; honors NO_COLOR
-  --help              Show this help
-Coverage requires [javascript] source_maps = true in gleam.toml.
-`;
+import { Ok } from './gleam.mjs';
 function sources(directory) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(e => e.isDirectory() ? sources(path.join(directory, e.name)) : e.isFile() && e.name.endsWith('.gleam') ? [path.join(directory, e.name).split(path.sep).join('/')] : []).sort();
@@ -48,105 +27,35 @@ function child(task, timeout) {
     proc.send(task);
   });
 }
-function paint(code, text, o) { return o.color ? `\x1b[${code}m${text}\x1b[0m` : text; }
-function printDiagnostic(d, o) {
-  if (d.file) console.log(`    ${d.file}:${d.line}\n    ${d.line} │ ${d.snippet}`);
-  console.log(`    ${d.message}`);
-  for (const { label, value } of d.values ?? []) console.log(`    ${paint('36;1', label + ':', o)} ${value}`);
-}
-function terminal(modules, o) {
-  console.log('\n  COVERAGE  ·  executable Gleam lines\n');
-  for (const m of modules) {
-    const counts = Object.values(m.lines), hit = counts.filter(c => c > 0).length;
-    const pct = percent(hit, counts.length), fill = Math.round(pct / 5);
-    console.log(`  ${paint(pct >= 90 ? '38;5;120' : pct >= 70 ? '38;5;221' : '38;5;203', '█'.repeat(fill) + '░'.repeat(20 - fill), o)} ${pct.toFixed(1).padStart(5)}%  ${hit}/${counts.length}  ${m.source}`);
-    const missing = Object.entries(m.lines).filter(([, n]) => n === 0).map(([n]) => n);
-    if (missing.length) console.log(`    uncovered: ${missing.join(', ')}`);
-  }
-}
-async function tui(modules) {
-  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const input = rl[Symbol.asyncIterator]();
-  const ask = async prompt => { process.stdout.write(prompt); const next = await input.next(); return next.done ? null : next.value.trim(); };
-  try {
-    while (true) {
-      console.log('\n  ✦ COVERAGE EXPLORER');
-      modules.forEach((m, i) => console.log(`  [${i + 1}] ${m.source}`));
-      const choice = await ask('  File number, q to quit › ');
-      if (choice === null || choice === 'q') break;
-      const selected = Number(choice) - 1;
-      if (!Number.isInteger(selected) || !modules[selected]) continue;
-      const m = modules[selected]; let page = 0, missing = false;
-      while (true) {
-        const rows = m.text.split('\n').map((text, i) => ({ text, line: i + 1 })).filter(r => !missing || m.lines[r.line] === 0);
-        const pages = Math.max(1, Math.ceil(rows.length / 24)); page = Math.min(page, pages - 1);
-        console.log(`\n  ━━ ${m.source} · page ${page + 1}/${pages} · ${missing ? 'uncovered' : 'all lines'} ━━`);
-        for (const r of rows.slice(page * 24, (page + 1) * 24)) {
-          const count = m.lines[r.line]; console.log(`  ${count === undefined ? '·' : count > 0 ? '✓' : '✗'} ${String(r.line).padStart(4)} ${String(count ?? '—').padStart(6)} │ ${r.text}`);
-        }
-        const command = await ask('  [n]ext [p]rev [m]issing [b]ack › ');
-        if (command === null) return;
-        if (command === 'b' || command === 'q') break;
-        if (command === 'n') page = Math.min(page + 1, pages - 1);
-        if (command === 'p') page = Math.max(0, page - 1);
-        if (command === 'm') { missing = !missing; page = 0; }
-      }
-    }
-  } finally { rl.close(); }
-}
-async function run() {
-  const o = options(process.argv.slice(2)); if (!o) { console.log(help); return; }
-  if (o.compare) { const { compare } = await import('./penlight_compare.mjs'); await compare(o); return; }
-  const config = fs.readFileSync('gleam.toml', 'utf8');
-  const pkg = config.match(/^name\s*=\s*"([^"]+)"/m)?.[1]; if (!pkg) throw Error('Cannot read package name from gleam.toml');
+
+async function prepareRuntime(pkg, enabled, discoveryTimeout, ready) {
   const build = spawnSync('gleam', ['build', '--target', 'javascript'], { stdio: 'inherit' });
   if (build.error || build.status !== 0) throw Error('Project compilation failed');
   const root = process.cwd(), base = path.join(root, 'build/dev/javascript', pkg);
-  const modules = o.coverage ? sources('src').map(s => readModule(root, base, s)) : [];
-  const testModules = sources('test').map(s => readModule(root, base, s, o.coverage));
+  const modules = enabled ? sources('src').map(s => readModule(root, base, s)) : [];
+  const testModules = sources('test').map(s => readModule(root, base, s, enabled));
   const tests = [];
   for (const m of testModules) {
-    const discovered = await child({ mode: 'discover', module: m.compiled }, Math.max(5000, o.timeout));
+    const discovered = await child({ mode: 'discover', module: m.compiled }, discoveryTimeout);
     if (!discovered.names) throw Error(`Test discovery timed out: ${m.source}`);
     for (const name of discovered.names) {
       const label = m.source.replace(/^test\//, '').replace(/\.gleam$/, '').replaceAll('/', '@') + '.' + name;
-      if (label.includes(o.filter)) tests.push({ module: m.compiled, function: name, name: label });
+      tests.push({ module: m.compiled, function: name, name: label });
     }
   }
-  tests.sort((a, b) => a.name.localeCompare(b.name));
-  if (!tests.length) throw Error('No tests matched');
-  console.log(`\n${paint('1;38;5;221', '  ✦ PENLIGHT', o)}\n  Run tests. Illuminate coverage.\n`);
-  const start = performance.now(), results = [];
-  for (const test of tests) {
-    const result = await child({ mode: 'test', module: test.module, name: test.function, coverage: o.coverage }, o.timeout);
-    if (o.coverage) addCoverage(modules, result.coverage);
-    if (result.detail) result.detail = diagnostic(result.detail, testModules);
-    results.push({ ...result, name: test.name });
-    console.log(`  ${paint(result.status === 'pass' ? '38;5;120' : '38;5;203', result.status === 'pass' ? '✓' : '✗', o)} ${test.name} ${result.ms.toFixed(2)} ms`);
-    if (result.detail) printDiagnostic(result.detail, o);
-  }
-  const duration = Math.round(performance.now() - start);
-  if (o.json) {
-    fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true });
-    fs.writeFileSync(o.json, JSON.stringify({ schema: 2, target: 'javascript', package: pkg, duration, coverageEnabled: o.coverage, minCoverage: o.coverage ? o.min : null,
-      tests: results.map(({ coverage, ...test }) => test), coverage: modules.map(({ source, text, lines }) => ({ source, text, lines })) }));
-  }
-  if (o.coverage) terminal(modules, o);
-  if (o.coverage && results.some(r => r.incompleteCoverage)) console.log("  Coverage excludes interrupted test processes; their partial counts could not be collected.");
-  const counts = modules.flatMap(m => Object.values(m.lines));
-  const hit = counts.filter(n => n > 0).length, total = counts.length;
-  const passed = results.filter(t => t.status === 'pass').length, pct = percent(hit, total);
-  console.log(`\n  ${passed} passed · ${results.length - passed} failed · ${duration} ms${o.coverage ? ` · ${pct.toFixed(1)}% coverage` : ''}`);
-  if (o.html) {
-    writeReport(path.resolve(o.html), pkg, results, modules, duration, o.coverage);
-    console.log(`  HTML → ${o.html}`);
-  }
-  if (o.tui) await tui(modules);
-  if (passed !== results.length || pct < o.min) {
-    if (pct < o.min) console.log(`  Coverage is below the required ${o.min}%.`);
-    process.exitCode = 1;
-  }
+  ready({ enabled, modules, testModules }, JSON.stringify(tests));
 }
-export function main() {
-  run().catch(error => { console.error(`Penlight could not complete: ${error.message}`); process.exitCode = 2; });
+export function prepare(pkg, enabled, discoveryTimeout, ready, failed) {
+  prepareRuntime(pkg, enabled, discoveryTimeout, ready).catch(e => failed(e.message));
 }
+export function run_test(session, descriptor, timeout, done, failed) {
+  const test=JSON.parse(descriptor);
+  child({mode:'test',module:test.module,name:test.function,coverage:session.enabled},timeout).then(result=>{
+    if(session.enabled) addCoverage(session.modules,result.coverage);
+    if(result.detail) result.detail=diagnostic(result.detail,session.testModules);
+    const {coverage,...observation}=result;
+    done(JSON.stringify({...observation,name:test.name}));
+  }).catch(e=>failed(e.message));
+}
+export function finish(session) { return new Ok(JSON.stringify(session.modules.map(({source,text,lines})=>({source,text,lines})))); }
+export function close(_session) {}

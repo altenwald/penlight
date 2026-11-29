@@ -1,5 +1,5 @@
 -module(penlight_diagnostic).
--export([make/3,terminal/2]).
+-export([make/3]).
 make(Class,Reason,Stack) ->
     Base=case Reason of
         #{gleam_error:=Kind,message:=Msg} -> maps:merge(#{message=>Msg},assertion(Kind,Reason));
@@ -39,11 +39,3 @@ source(File,Line) ->
         _ -> <<>> end,
     #{file=>File,line=>Line,snippet=>Snippet}.
 inspect(Value) -> try gleam@string:inspect(Value) catch _:_ -> io_lib:format("~tp",[Value]) end.
-terminal(D,Color) ->
-    Location=case D of #{file:=File,line:=Line,snippet:=Snippet} ->
-        ["    ",File,":",integer_to_list(Line),"\n    ",integer_to_list(Line)," │ ",Snippet,"\n"];
-        _ -> [] end,
-    Values=[["    ",paint("36;1",[Label,":"],Color)," ",V,"\n"] || #{label:=Label,value:=V}<-maps:get(values,D,[])],
-    [Location,"    ",maps:get(message,D),"\n",Values].
-paint(Code,Text,true) -> ["\e[",Code,"m",Text,"\e[0m"];
-paint(_,Text,_) -> Text.

@@ -1,9 +1,7 @@
 """Verify lexical contexts, escaping and source preservation in the HTML highlighter."""
-import base64
 from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
-import tempfile
 
 class Source(HTMLParser):
     def __init__(self):
@@ -31,11 +29,8 @@ second line <script>& \\\"quoted\\\""
 }
 '''
 root = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory() as directory:
-    subprocess.run(['erlc', '-o', directory, str(root/'src/penlight_highlight.erl')], check=True)
-    encoded = base64.b64encode(source.encode()).decode()
-    expr = f'io:setopts([{{encoding,utf8}}]), io:put_chars(lists:join(<<"\\n">>,penlight_highlight:lines(base64:decode(<<"{encoded}">>)))), halt().'
-    output = subprocess.check_output(['erl', '-noshell', '-pa', directory, '-eval', expr], text=True)
+for target in ['erlang', 'javascript']:
+    output = subprocess.check_output(['gleam', 'run', '--target', target, '-m', 'highlight_probe'], cwd=root, text=True)
     parser = Source(); parser.feed(output)
     assert ''.join(parser.text) == source
     assert not parser.stack

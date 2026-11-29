@@ -1,0 +1,1 @@
+document.querySelector('#differences')?.addEventListener('change',e=>document.body.classList.toggle('only-differences',e.target.checked));

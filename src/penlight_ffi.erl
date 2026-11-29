@@ -1,61 +1,46 @@
+%% OTP-specific loading, abstract forms, process isolation and cover instrumentation.
 -module(penlight_ffi).
--export([main/0, with_location/5]).
-
-main() ->
-    try
-        Opts = penlight_config:options(init:get_plain_arguments()),
-        case Opts of help -> help(); #{compare := true} -> compare(Opts); _ -> run(Opts) end
-    catch C:R:S ->
-        io:format(standard_error, "Penlight could not complete: ~tp:~tp~n~tp~n", [C,R,S]),
-        erlang:halt(2)
-    end.
-help() ->
-    io:format("Penlight · Run tests. Illuminate coverage.~n~nUsage: gleam run -m penlight -- [options]~n~n  --coverage / --no-coverage  Enable/disable coverage (default off)~n  --config PATH       Read settings (default optional penlight.json)~n  --no-config         Ignore configuration files~n  --compare / --no-compare  Compare Erlang and Node.js~n  --json PATH         Export structured results~n  --filter TEXT       Match module/function names~n  --timeout MS        Per-test timeout (default 5000)~n  --min-coverage N    Fail below this percentage (0–100)~n  --html PATH / --no-html  Optional HTML report (default off)~n  --no-json           Disable configured JSON export~n  --no-tui            Disable configured explorer~n  --color             Override configured color/NO_COLOR~n  --tui               Browse source coverage interactively~n  --no-color          Plain terminal output; honors NO_COLOR~n  --help              Show this help~n").
-
-run(O) ->
-    {ok,Config} = file:read_file("gleam.toml"),
-    {match,[Package]} = re:run(Config, "(?m)^name\\s*=\\s*\"([^\"]+)\"", [{capture,[1],list}]),
+-export([prepare/5,run_test/5,finish/1,close/1,with_location/5]).
+prepare(PackageBin,Enabled,_DiscoveryTimeout,Ready,Failed) ->
+ try
+    Package=unicode:characters_to_list(PackageBin),
     Base = filename:join(["build","dev","erlang",Package]),
     build_project(),
     load_project(Base),
     TestSources = sources("test"),
     Tests0 = lists:flatmap(fun(S) ->
         M = module(S,"test"), {module,M} = code:ensure_loaded(M),
-        [{M,F} || {F,0} <- M:module_info(exports), lists:suffix("_test",atom_to_list(F))]
+        [{M,F} || {F,0} <- M:module_info(exports)]
     end, TestSources),
-    Tests = lists:sort([{M,F} || {M,F} <- Tests0, string:find(label(M,F),maps:get(filter,O)) =/= nomatch]),
-    case Tests of [] -> error(no_tests_matched); _ -> ok end,
-    Enabled=maps:get(coverage,O),
+
     case Enabled of true -> case cover:start() of {ok,_} -> ok; {error,{already_started,_}} -> error(cover_already_running) end; false -> ok end,
+    Modules=case Enabled of true -> [{module(S,"src"),S} || S<-sources("src")]; false -> [] end,
+    Session=#{enabled=>Enabled,modules=>Modules},
     try
-        Modules = case Enabled of true -> [{module(S,"src"),S} || S <- sources("src")]; false -> [] end,
-        lists:foreach(fun({M,_}) -> instrument(M,Base) end,Modules),
-        io:format("~n~ts~n  Run tests. Illuminate coverage.~n~n",[paint("1;38;5;221","  ✦ PENLIGHT",O)]),
-        Start = erlang:monotonic_time(millisecond),
-        Results = [test(M,F,O) || {M,F} <- Tests],
-        Duration = erlang:monotonic_time(millisecond)-Start,
-        Coverage = [coverage(M,S) || {M,S} <- Modules],
-        Passed = length([ok || #{status := pass} <- Results]),
-        {Hit,Total} = totals(Coverage), Pct = percent(Hit,Total),
-        case Enabled of true -> terminal(Coverage,O); false -> ok end,
-        io:format("~n  ~B passed · ~B failed · ~B ms",[Passed,length(Results)-Passed,Duration]),
-        case Enabled of true -> io:format(" · ~.1f% coverage~n",[Pct]); false -> io:format("~n") end,
-        ok = penlight_results:write(maps:get(json,O),Package,Results,Coverage,Duration,maps:get(min,O),Enabled),
-        case maps:get(html,O) of
-            none -> ok;
-            Path ->
-                ok = filelib:ensure_dir(Path),
-                ok = penlight_report:write(Path,Package,Results,Coverage,Duration,Enabled),
-                io:format("  HTML → ~ts~n~n",[Path])
-        end,
-        case maps:get(tui,O) of true -> penlight_tui:browse(Coverage); false -> ok end,
-        case Passed =:= length(Results) andalso Pct >= maps:get(min,O) of
-            true -> nil;
-            false ->
-                case Pct < maps:get(min,O) of true -> io:format("  Coverage is below the required ~p%.~n",[maps:get(min,O)]); false -> ok end,
-                stop_cover(Enabled), erlang:halt(1)
-        end
-    after stop_cover(Enabled) end.
+      lists:foreach(fun({M,_})->instrument(M,Base) end,Modules),
+      Tests=[#{module=>atom_to_binary(M),function=>atom_to_binary(F),name=>unicode:characters_to_binary(label(M,F))} || {M,F}<-Tests0],
+      Ready(Session,iolist_to_binary(json:encode(Tests)))
+    catch C:R:S -> close(Session),erlang:raise(C,R,S) end
+ catch Class:Reason:Stack -> Failed(error_text(Class,Reason,Stack)) end.
+run_test(_Session,Descriptor,Timeout,Done,Failed) ->
+ try
+   T=json:decode(Descriptor),M=binary_to_existing_atom(maps:get(<<"module">>,T)),F=binary_to_existing_atom(maps:get(<<"function">>,T)),
+   Done(iolist_to_binary(json:encode(test(M,F,#{timeout=>Timeout}))))
+ catch C:R:S -> Failed(error_text(C,R,S)) end.
+finish(#{modules:=Modules}) ->
+ try {ok,iolist_to_binary(json:encode([coverage(M,S)||{M,S}<-Modules]))}
+ catch C:R:S -> {error,error_text(C,R,S)} end.
+close(#{enabled:=true,modules:=Modules}) ->
+    case lists:keymember(penlight@internal@runner,1,Modules) of
+        true ->
+            %% Self-coverage: cover:stop/0 purges instrumented code, including
+            %% the active Gleam continuation. Wait for its process to exit so
+            %% cleanup cannot kill the runner while it is writing the report.
+            Owner=self(),spawn(fun()->Ref=monitor(process,Owner),receive {'DOWN',Ref,process,Owner,_}->stop_cover(true) end end),nil;
+        false -> stop_cover(true),nil
+    end;
+close(#{enabled:=false}) -> nil.
+error_text(C,R,S) -> unicode:characters_to_binary(io_lib:format("~tp:~tp~n~tp",[C,R,S])).
 stop_cover(true) -> cover:stop();
 stop_cover(false) -> ok.
 sources(Dir) -> lists:sort(filelib:fold_files(Dir,"\\.gleam$",true,fun(F,A)->[F|A] end,[])).
@@ -92,31 +77,14 @@ test(M,F,O) ->
     end,
     Ms = (erlang:monotonic_time(microsecond)-Start)/1000,
     {Status,Detail} = case Result of pass -> {pass,<<>>}; {fail,Class,Reason,Stack} -> {fail,penlight_diagnostic:make(Class,Reason,Stack)} end,
-    Icon = case Status of pass -> paint("38;5;120","✓",O); fail -> paint("38;5;203","✗",O) end,
-    io:format("  ~ts ~ts ~ts~n",[Icon,label(M,F),paint("2",io_lib:format("~.2f ms",[Ms]),O)]),
-    case Status of fail -> io:format("~ts~n",[penlight_diagnostic:terminal(Detail,maps:get(color,O))]); _ -> ok end,
-    #{name => label(M,F),status => Status,detail => Detail,ms => Ms}.
+    Normal = case Detail of <<>> -> null; #{file:=File} -> Detail#{file=>unicode:characters_to_binary(File)}; _ -> Detail end,
+    #{name => unicode:characters_to_binary(label(M,F)),status => Status,detail => Normal,ms => Ms}.
+
 coverage(M,Source) ->
     {ok,Calls} = cover:analyse(M,calls,line),
     Lines = maps:from_list([{L,N} || {{_,L},N} <- Calls,L > 0]),
     {ok,Text} = file:read_file(Source),
-    #{name => Source,lines => Lines,source => Text,hit => length([N || N <- maps:values(Lines),N > 0]),total => map_size(Lines)}.
-totals(Cs) -> {lists:sum([maps:get(hit,C) || C <- Cs]),lists:sum([maps:get(total,C) || C <- Cs])}.
-percent(_,0) -> 100.0;
-percent(H,T) -> H*100/T.
-paint(Code,Text,#{color := true}) -> ["\e[",Code,"m",Text,"\e[0m"];
-paint(_,Text,_) -> Text.
-terminal(Cs,O) ->
-    io:format("~n  COVERAGE  ·  executable Gleam lines~n~n"),
-    lists:foreach(fun(#{name := N,hit := H,total := T,lines := L}) ->
-        P = percent(H,T), Filled = round(P/5),
-        Bar = [lists:duplicate(Filled,$█),lists:duplicate(20-Filled,$░)],
-        Color = case P of X when X >= 90 -> "38;5;120"; X when X >= 70 -> "38;5;221"; _ -> "38;5;203" end,
-        io:format("  ~ts ~5.1f%  ~B/~B  ~ts~n",[paint(Color,Bar,O),P,H,T,N]),
-        Missing = lists:sort([Line || {Line,0} <- maps:to_list(L)]),
-        case Missing of [] -> ok; _ -> io:format("    uncovered: ~ts~n",[lists:join(", ",[integer_to_list(X)||X<-Missing])]) end
-    end,Cs).
-
+    #{source => unicode:characters_to_binary(Source),text => Text,lines => maps:from_list([{integer_to_binary(L),N} || {L,N} <- maps:to_list(Lines)])}.
 %% `gleam run -m dependency` may compile only that dependency on recent Gleam.
 build_project() ->
     case os:find_executable("gleam") of
@@ -169,32 +137,3 @@ locate_calls({call,A,Target,Args},M,F,File) ->
 locate_calls(T,M,F,File) when is_tuple(T) -> list_to_tuple([locate_calls(X,M,F,File)||X<-tuple_to_list(T)]);
 locate_calls(L,M,F,File) when is_list(L) -> [locate_calls(X,M,F,File)||X<-L];
 locate_calls(X,_,_,_) -> X.
-
-%% The comparison coordinator runs on Node and invokes each backend once.
-compare(O) ->
-    case os:find_executable("gleam") of
-        false -> error(gleam_not_found);
-        Exe ->
-            Args=["run","--target","javascript","-m","penlight","--"|init:get_plain_arguments()],
-            Port=open_port({spawn_executable,Exe},[binary,exit_status,stderr_to_stdout,{args,Args}]),
-            case maps:get(tui,O) of
-                true -> spawn(fun()->compare_input(Port) end);
-                false -> ok
-            end,
-            compare_wait(Port)
-    end.
-compare_wait(Port) ->
-    receive
-        {Port,{data,Data}} -> io:put_chars(Data),compare_wait(Port);
-        {Port,{exit_status,Code}} -> erlang:halt(Code)
-    end.
-
-compare_input(Port) ->
-    case io:get_line("") of
-        eof -> compare_send(Port,"q\nq\n"),ok;
-        {error,_} -> compare_send(Port,"q\nq\n"),ok;
-        Line -> case compare_send(Port,Line) of true -> compare_input(Port); _ -> ok end
-    end.
-
-compare_send(Port,Line) ->
-    try port_command(Port,Line) catch error:badarg -> false end.

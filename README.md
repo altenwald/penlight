@@ -358,11 +358,45 @@ remain discoverable, including tests originally run by gleeunit.
 - Discovery uses source files under the current project's `test/` and exported `_test` functions. Framework-specific generators and fixtures are not interpreted.
 - When enabled, coverage instruments only the current project's `src/**/*.gleam`, including modules not called by any test. Dependencies, tests and foreign implementations are excluded.
 - OTP `cover` and mapped V8 coverage measure executable **lines**, not branch coverage. Non-executable lines do not enter the denominator. A module without executable lines reports 100%.
+- Self-coverage now includes the shared Gleam runner and report modules. Earlier versions excluded this logic because it was implemented in FFI; percentages before and after the migration have different denominators. Consumer integration checks run separately from the unit-suite coverage measurement.
 - Coverage retains compiler source annotations. Generated/inlined FFI wrappers may appear uncovered even when the underlying foreign function executes.
 - Gleam 1.19 abstract artifacts are compiled with debug information for OTP instrumentation. Older BEAM artifact layouts have a fallback, but are not yet verified.
 - Test output is streamed to the terminal. Child processes spawned by tests are the test author's responsibility; use cleanup for background work. This is process isolation, not a security sandbox.
 - Exit status: **0** success, **1** test failure/timeout or unmet coverage threshold, **2** configuration, compilation, discovery or report error. An empty test selection is an error.
 - When requested, HTML is generated even when tests fail or coverage misses the threshold. Report write errors fail the command.
+
+## Architecture
+
+Penlight's runner and presentation logic are written in Gleam and compiled for
+both targets. `src/penlight.gleam` coordinates the modules under
+`src/penlight/internal/`:
+
+- `config`: configuration files, CLI overrides and validation.
+- `runner`: package selection, test filtering and ordering, sequential execution,
+  timing and suite assembly.
+- `value` and `model`: JSON encoding/decoding, result interpretation, statistics
+  and exit policy.
+- `report` and `highlight`: HTML pages, pagination, escaping and source highlighting.
+- `terminal`: console diagnostics, coverage summaries and both interactive explorers.
+- `compare`: launching both targets, validating their results and comparing test
+  outcomes, diagnostics, source and instrumentation.
+
+`runtime.gleam` defines the boundary with the host. FFI is limited to files,
+processes, clocks, terminal input and runtime-specific test operations. The OTP
+adapter loads compiled modules, isolates tests in monitored processes and reads
+`cover` data. The Node adapter isolates tests in child processes and maps V8
+coverage and stack traces through source maps. Native assertion metadata and
+runtime values are extracted by the respective diagnostic adapters; their
+presentation is shared Gleam.
+
+Comparison runs in whichever runtime invoked Penlight. It launches each target
+once and applies the same Gleam comparison policy; the Erlang entry point does
+not delegate coordination to JavaScript. Both runtimes are required for comparison.
+Generated asset bundles contain only static bytes. Browser JavaScript handles
+report interactions, not report generation or runner logic.
+
+The CLI, optional `penlight.json` settings and schema-2 JSON exports retain their
+existing contracts. Coverage remains opt-in, independently of HTML and JSON.
 
 ## Develop
 
@@ -380,9 +414,10 @@ PENLIGHT_TARGET=javascript python3 test/integration/run.py
 python3 test/integration/node_coverage.py
 python3 test/integration/compare.py
 python3 test/integration/highlight.py
+python3 test/integration/parity.py
 ```
 
-After changing the Erlang report's shared CSS, scripts or fonts, regenerate the Node asset module:
+Static report CSS, browser scripts, fonts and images live in `assets/report/`. After changing them, regenerate the asset bundles for both runtimes:
 
 ```sh
 python3 scripts/export_report_assets.py
@@ -390,7 +425,7 @@ python3 scripts/export_report_assets.py
 
 Integration checks create an independent consumer project and verify uncovered source lines, native assertion diagnostics, escaped HTML, syntax highlighting, shared assets, module isolation, pagination with 205 tests, custom paths, timeouts, coverage thresholds, invalid arguments, empty selections, and TUI navigation.
 
-HTML styling and the TUI use only the runtime and standard library; the project has one Gleam dependency (`gleam_stdlib`).
+The Gleam dependencies are `gleam_stdlib` and `gleam_json`. Reports require no npm packages or external services. The parity check renders fixed observations on both targets and compares every HTML page byte for byte.
 
 ## Preview a failed test
 

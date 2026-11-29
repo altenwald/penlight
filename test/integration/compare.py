@@ -47,7 +47,7 @@ pub fn coverage_test() { assert compare_fixture.choice(compare_fixture.flag()) >
     run(p,['--filter','same_test','--min-coverage','0.0000001'])
     out=run(p,['--filter','same_test','--min-coverage','100'],1)
     assert all(r['code']==1 for r in model()['runs'])
-    # The Erlang entry point forwards terminal input to the Node coordinator.
+    # Both entry points use the shared Gleam terminal explorer.
     out=run(p,['--filter','same_test','--tui'],stdin='1\nd\nb\nq\n')
     assert 'COMPARISON EXPLORER' in out and 'True -> 10' in out,out
     # The Node entry point and custom report paths use the same orchestration.

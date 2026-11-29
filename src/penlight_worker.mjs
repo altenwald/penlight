@@ -6,7 +6,7 @@ process.once('message', async ({ mode, module, name, coverage: enabled = false }
   try {
     if (mode === 'discover') {
       const exports = await import(pathToFileURL(module).href);
-      process.send({ names: Object.keys(exports).filter(n => n.endsWith('_test') && typeof exports[n] === 'function' && exports[n].length === 0) }, () => process.exit(0));
+      process.send({ names: Object.keys(exports).filter(n => typeof exports[n] === 'function' && exports[n].length === 0) }, () => process.exit(0));
       return;
     }
     if (enabled) {
