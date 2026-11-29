@@ -1,3 +1,4 @@
+import { options } from './penlight_config.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
@@ -7,36 +8,23 @@ import { writeReport, percent } from './penlight_report.mjs';
 
 const help = `Penlight · Run tests. Illuminate coverage.
 Usage: gleam run --target javascript -m penlight -- [options]
-  --compare           Run Erlang and Node.js and compare reports
+  --coverage / --no-coverage  Enable/disable coverage (default off)
+  --config PATH       Read settings (default optional penlight.json)
+  --no-config         Ignore configuration files
+  --compare / --no-compare  Compare Erlang and Node.js
   --json PATH         Export structured results
   --filter TEXT       Match module/function names
   --timeout MS        Per-test timeout (default 5000)
   --min-coverage N    Fail below this percentage (0–100)
-  --html PATH         HTML report (default coverage/index.html)
+  --html PATH / --no-html  Optional HTML report (default off)
+  --no-json           Disable configured JSON export
+  --no-tui            Disable configured explorer
+  --color             Override configured color/NO_COLOR
   --tui               Browse source coverage interactively
   --no-color          Plain terminal output; honors NO_COLOR
   --help              Show this help
-Requires [javascript] source_maps = true in gleam.toml.
+Coverage requires [javascript] source_maps = true in gleam.toml.
 `;
-function options(args) {
-  const o = { filter: '', timeout: 5000, min: 0, html: 'coverage/index.html', color: !('NO_COLOR' in process.env), tui: false, compare: false, json: null };
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--') continue;
-    if (arg === '--help') return null;
-    if (arg === '--no-color') { o.color = false; continue; }
-    if (arg === '--compare') { o.compare = true; continue; }
-    if (arg === '--tui') { o.tui = true; continue; }
-    if (!['--filter', '--timeout', '--min-coverage', '--html', '--json'].includes(arg)) throw Error(`Unknown option: ${arg}`);
-    const value = args[++i]; if (value === undefined) throw Error(`Missing value for ${arg}`);
-    if (arg === '--json') { if (!value) throw Error('JSON path must not be empty'); o.json = value; }
-    if (arg === '--filter') o.filter = value;
-    if (arg === '--html') { if (!value) throw Error('HTML path must not be empty'); o.html = value; }
-    if (arg === '--timeout') { o.timeout = Number(value); if (!Number.isSafeInteger(o.timeout) || o.timeout <= 0) throw Error('Timeout must be a positive integer'); }
-    if (arg === '--min-coverage') { o.min = Number(value); if (!value || !Number.isFinite(o.min) || o.min < 0 || o.min > 100) throw Error('Coverage threshold must be between 0 and 100'); }
-  }
-  return o;
-}
 function sources(directory) {
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(e => e.isDirectory() ? sources(path.join(directory, e.name)) : e.isFile() && e.name.endsWith('.gleam') ? [path.join(directory, e.name).split(path.sep).join('/')] : []).sort();
@@ -51,11 +39,11 @@ function child(task, timeout) {
     proc.once('error', e => { clearTimeout(timer); reject(e); });
     proc.once('exit', (code, signal) => {
       clearTimeout(timer);
-      if (expired) resolve({ status: 'fail', detail: { message: `Test timed out after ${timeout} ms` }, ms: performance.now() - start, coverage: [], incompleteCoverage: true });
+      if (expired) resolve({ status: 'fail', detail: { message: `Test timed out after ${timeout} ms` }, ms: performance.now() - start, coverage: [], ...(task.coverage ? { incompleteCoverage: true } : {}) });
       else if (message?.infrastructureError) reject(Error(message.infrastructureError));
       else if (message) resolve(message);
       else if (task.mode === 'discover') reject(Error(`Test discovery exited unexpectedly (${signal ?? code})`));
-      else resolve({ status: 'fail', detail: { message: `Test process exited unexpectedly (${signal ?? code})` }, ms: performance.now() - start, coverage: [], incompleteCoverage: true });
+      else resolve({ status: 'fail', detail: { message: `Test process exited unexpectedly (${signal ?? code})` }, ms: performance.now() - start, coverage: [], ...(task.coverage ? { incompleteCoverage: true } : {}) });
     });
     proc.send(task);
   });
@@ -114,8 +102,8 @@ async function run() {
   const build = spawnSync('gleam', ['build', '--target', 'javascript'], { stdio: 'inherit' });
   if (build.error || build.status !== 0) throw Error('Project compilation failed');
   const root = process.cwd(), base = path.join(root, 'build/dev/javascript', pkg);
-  const modules = sources('src').map(s => readModule(root, base, s));
-  const testModules = sources('test').map(s => readModule(root, base, s));
+  const modules = o.coverage ? sources('src').map(s => readModule(root, base, s)) : [];
+  const testModules = sources('test').map(s => readModule(root, base, s, o.coverage));
   const tests = [];
   for (const m of testModules) {
     const discovered = await child({ mode: 'discover', module: m.compiled }, Math.max(5000, o.timeout));
@@ -130,8 +118,8 @@ async function run() {
   console.log(`\n${paint('1;38;5;221', '  ✦ PENLIGHT', o)}\n  Run tests. Illuminate coverage.\n`);
   const start = performance.now(), results = [];
   for (const test of tests) {
-    const result = await child({ mode: 'test', module: test.module, name: test.function }, o.timeout);
-    addCoverage(modules, result.coverage);
+    const result = await child({ mode: 'test', module: test.module, name: test.function, coverage: o.coverage }, o.timeout);
+    if (o.coverage) addCoverage(modules, result.coverage);
     if (result.detail) result.detail = diagnostic(result.detail, testModules);
     results.push({ ...result, name: test.name });
     console.log(`  ${paint(result.status === 'pass' ? '38;5;120' : '38;5;203', result.status === 'pass' ? '✓' : '✗', o)} ${test.name} ${result.ms.toFixed(2)} ms`);
@@ -140,14 +128,19 @@ async function run() {
   const duration = Math.round(performance.now() - start);
   if (o.json) {
     fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true });
-    fs.writeFileSync(o.json, JSON.stringify({ schema: 2, target: 'javascript', package: pkg, duration, minCoverage: o.min,
+    fs.writeFileSync(o.json, JSON.stringify({ schema: 2, target: 'javascript', package: pkg, duration, coverageEnabled: o.coverage, minCoverage: o.coverage ? o.min : null,
       tests: results.map(({ coverage, ...test }) => test), coverage: modules.map(({ source, text, lines }) => ({ source, text, lines })) }));
   }
-  terminal(modules, o);
-  if (results.some(r => r.incompleteCoverage)) console.log("  Coverage excludes interrupted test processes; their partial counts could not be collected.");
-  const { hit, total } = writeReport(path.resolve(o.html), pkg, results, modules, duration);
+  if (o.coverage) terminal(modules, o);
+  if (o.coverage && results.some(r => r.incompleteCoverage)) console.log("  Coverage excludes interrupted test processes; their partial counts could not be collected.");
+  const counts = modules.flatMap(m => Object.values(m.lines));
+  const hit = counts.filter(n => n > 0).length, total = counts.length;
   const passed = results.filter(t => t.status === 'pass').length, pct = percent(hit, total);
-  console.log(`\n  ${passed} passed · ${results.length - passed} failed · ${duration} ms · ${pct.toFixed(1)}% coverage\n  HTML → ${o.html}\n`);
+  console.log(`\n  ${passed} passed · ${results.length - passed} failed · ${duration} ms${o.coverage ? ` · ${pct.toFixed(1)}% coverage` : ''}`);
+  if (o.html) {
+    writeReport(path.resolve(o.html), pkg, results, modules, duration, o.coverage);
+    console.log(`  HTML → ${o.html}`);
+  }
   if (o.tui) await tui(modules);
   if (passed !== results.length || pct < o.min) {
     if (pct < o.min) console.log(`  Coverage is below the required ${o.min}%.`);

@@ -1,8 +1,8 @@
 -module(penlight_report).
--export([write/5]).
+-export([write/6]).
 
 %% Each module is a separate document. Assets are shared, tests paginated.
-write(Path,Package,Tests,Coverage,Duration) ->
+write(Path,Package,Tests,Coverage,Duration,Enabled) ->
     AssetName = filename:basename(Path) ++ "_files",
     Dir = filename:join(filename:dirname(Path),AssetName),
     ok = filelib:ensure_dir(filename:join(Dir,"report.css")),
@@ -13,7 +13,7 @@ write(Path,Package,Tests,Coverage,Duration) ->
     PageTests = chunks(Tests,100),
     lists:foreach(fun({Chunk,I})->
         Body = ["<h1>Tests</h1><p>",esc(Package)," · ",integer_to_list(length(Tests))," tests</p>",pagination(I,length(PageTests)),test_list(Chunk),pagination(I,length(PageTests))],
-        ok=write_text(filename:join(Dir,test_path(I)),page(Package,"Tests",Overview,"",[],Body))
+        ok=write_text(filename:join(Dir,test_path(I)),page(Package,"Tests",Overview,"",[],Body,Enabled))
     end,numbered(PageTests)),
     lists:foreach(fun({C,I})->
         Name=maps:get(name,C),
@@ -22,17 +22,21 @@ write(Path,Package,Tests,Coverage,Duration) ->
         Body=["<h1>",binary:replace(esc(Name),<<"/">>,<<"/<wbr>">>,[global]),"</h1><p><a href='",esc(Overview),"#modules'>All modules</a></p>",
           "<div class='section-heading'><h2>Source coverage</h2><label><input id='misses' type='checkbox'> Uncovered lines only</label></div>",legend(),source(C,I),
           "<nav class='pager' aria-label='Adjacent modules'>",Previous,Next,"</nav><p class='report-note'>Counts show executions per line. Branch coverage is not measured.</p>"],
-        ok=write_text(filename:join(Dir,module_path(I)),page(Package,Name,Overview,"",["<h2>Current module</h2><a class='file-link' href='#file-",integer_to_list(I),"'>",esc(filename:rootname(string:slice(Name,4))),"</a>"],Body))
+        ok=write_text(filename:join(Dir,module_path(I)),page(Package,Name,Overview,"",["<h2>Current module</h2><a class='file-link' href='#file-",integer_to_list(I),"'>",esc(filename:rootname(string:slice(Name,4))),"</a>"],Body,Enabled))
     end,numbered(Coverage)),
     Prefix=uri_string:quote(AssetName)++"/",
     Passed=length([ok||#{status:=pass}<-Tests]),
     Hit=lists:sum([maps:get(hit,C)||C<-Coverage]), Total=lists:sum([maps:get(total,C)||C<-Coverage]),
-    Body=["<h1>",esc(Package),"</h1><p>Test results and source coverage.</p><h2>Overview</h2><div class='table-wrap'><table class='overview'><thead><tr><th scope='col'>Coverage</th><th scope='col'>Passed</th><th scope='col'>Failed</th><th scope='col'>Time</th></tr></thead><tbody><tr><td><strong>",pct(Hit,Total),"%</strong><span class='subtext'>",integer_to_list(Hit)," / ",integer_to_list(Total)," lines</span></td><td>",integer_to_list(Passed),"</td><td>",integer_to_list(length(Tests)-Passed),"</td><td>",integer_to_list(Duration)," ms</td></tr></tbody></table></div>",
+    CoverageBody=["<h1>",esc(Package),"</h1><p>Test results and source coverage.</p><h2>Overview</h2><div class='table-wrap'><table class='overview'><thead><tr><th scope='col'>Coverage</th><th scope='col'>Passed</th><th scope='col'>Failed</th><th scope='col'>Time</th></tr></thead><tbody><tr><td><strong>",pct(Hit,Total),"%</strong><span class='subtext'>",integer_to_list(Hit)," / ",integer_to_list(Total)," lines</span></td><td>",integer_to_list(Passed),"</td><td>",integer_to_list(length(Tests)-Passed),"</td><td>",integer_to_list(Duration)," ms</td></tr></tbody></table></div>",
     "<p><a href='",Prefix,"tests-1.html'>View test results →</a></p><h2 id='modules'>Modules</h2><p>",integer_to_list(length(Coverage))," source files. Select a module to inspect its coverage.</p>",
     "<div class='table-wrap'><table class='module-table'><thead><tr><th scope='col'>Module</th><th scope='col'>Coverage</th><th scope='col'>Lines</th><th scope='col'>Missing</th></tr></thead><tbody>",
     [["<tr class='module-row' data-name='",esc(maps:get(name,C)),"'><td><a href='",Prefix,module_path(I),"'><code>",esc(maps:get(name,C)),"</code></a></td><td>",pct(maps:get(hit,C),maps:get(total,C)),"%</td><td>",integer_to_list(maps:get(total,C)),"</td><td>",integer_to_list(maps:get(total,C)-maps:get(hit,C)),"</td></tr>"]||{C,I}<-numbered(Coverage)],
     "</tbody></table></div><p id='no-results' hidden>No matching modules.</p><p class='report-note'>Line coverage, measured with Erlang/OTP. Source files are loaded individually.</p>"],
-    write_text(Path,page(Package,"Overview",uri_string:quote(filename:basename(Path)),Prefix,[],Body)).
+    Body=case Enabled of
+      true -> CoverageBody;
+      false -> ["<h1>",esc(Package),"</h1><h2>Test results</h2><p>",integer_to_list(Passed)," passed · ",integer_to_list(length(Tests)-Passed)," failed · ",integer_to_list(Duration)," ms</p><p><a href='",Prefix,"tests-1.html'>View test results →</a></p><h2 id='modules'>Coverage disabled</h2><p>Run with --coverage to measure source coverage.</p>"]
+    end,
+    write_text(Path,page(Package,"Overview",uri_string:quote(filename:basename(Path)),Prefix,[],Body,Enabled)).
 
 write_text(Path,Content) -> file:write_file(Path,unicode:characters_to_binary(Content)).
 module_path(I) -> "module-"++integer_to_list(I)++".html".
@@ -60,11 +64,11 @@ test_label(T) ->
     ["<span class='test-status'>",atom_to_list(maps:get(status,T)),"</span><code>",esc(maps:get(name,T)),"</code><time>",io_lib:format("~.2f",[maps:get(ms,T)])," ms</time>"].
 
 legend() -> "<p class='legend'><span class='key hit'>Executed</span><span class='key miss'>Not executed</span><span class='key neutral-key'>Non-executable</span></p>".
-page(Package,Title,Overview,Prefix,Nav,Body) ->
+page(Package,Title,Overview,Prefix,Nav,Body,Enabled) ->
     ["<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>",esc(Title)," · ",esc(Package)," · Penlight</title><link rel='stylesheet' href='",Prefix,"report.css'><script defer src='",Prefix,"report.js'></script></head><body>",
-    "<a class='skip' href='#top'>Skip to report</a><header class='topbar'><a class='brand' aria-label='Penlight overview' href='",esc(Overview),"'><img src='",Prefix,"logo-header.png' alt='' width='112' height='48'><span class='brand-name'>penlight</span></a><span class='report-kind'>coverage</span>",
-    case Prefix of "" -> []; _ -> "<label class='search-label' for='search'>Filter source files</label><input id='search' placeholder='Search modules' type='search' autocomplete='off'>" end,
-    "<button id='menu' aria-expanded='false' aria-controls='sidebar'>Menu</button></header><aside id='sidebar'><nav aria-label='Report navigation'><h2>Report</h2><a href='",esc(Overview),"'>Overview</a><a href='",Prefix,"tests-1.html'>Tests</a><a href='",esc(Overview),"#modules'>Modules</a>",Nav,"</nav><footer>Generated by <a href='https://github.com/altenwald/penlight'>Penlight</a><br>Erlang / OTP line coverage</footer></aside><main id='top'>",Body,"</main></body></html>"].
+    "<a class='skip' href='#top'>Skip to report</a><header class='topbar'><a class='brand' aria-label='Penlight overview' href='",esc(Overview),"'><img src='",Prefix,"logo-header.png' alt='' width='112' height='48'><span class='brand-name'>penlight</span></a><span class='report-kind'>tests</span>",
+    case Enabled andalso Prefix =/= "" of false -> []; true -> "<label class='search-label' for='search'>Filter source files</label><input id='search' placeholder='Search modules' type='search' autocomplete='off'>" end,
+    "<button id='menu' aria-expanded='false' aria-controls='sidebar'>Menu</button></header><aside id='sidebar'><nav aria-label='Report navigation'><h2>Report</h2><a href='",esc(Overview),"'>Overview</a><a href='",Prefix,"tests-1.html'>Tests</a><a href='",esc(Overview),"#modules'>Modules</a>",Nav,"</nav><footer>Generated by <a href='https://github.com/altenwald/penlight'>Penlight</a><br>Erlang / OTP test report</footer></aside><main id='top'>",Body,"</main></body></html>"].
 script() -> "
 const search=document.querySelector('#search');
 if(search) search.addEventListener('input',()=>{const q=search.value.toLowerCase();const rows=[...document.querySelectorAll('.module-row')];rows.forEach(r=>r.hidden=!r.dataset.name.toLowerCase().includes(q));document.querySelector('#no-results').hidden=rows.some(r=>!r.hidden);});

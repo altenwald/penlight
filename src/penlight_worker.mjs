@@ -1,8 +1,7 @@
 import { nativeDiagnostic, nativeLocation } from './penlight_diagnostic.mjs';
-import { Session } from 'node:inspector/promises';
 import { pathToFileURL } from 'node:url';
 Error.stackTraceLimit = 100;
-process.once('message', async ({ mode, module, name }) => {
+process.once('message', async ({ mode, module, name, coverage: enabled = false }) => {
   let session;
   try {
     if (mode === 'discover') {
@@ -10,9 +9,12 @@ process.once('message', async ({ mode, module, name }) => {
       process.send({ names: Object.keys(exports).filter(n => n.endsWith('_test') && typeof exports[n] === 'function' && exports[n].length === 0) }, () => process.exit(0));
       return;
     }
-    session = new Session(); session.connect();
-    await session.post('Profiler.enable');
-    await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+    if (enabled) {
+      const { Session } = await import('node:inspector/promises');
+      session = new Session(); session.connect();
+      await session.post('Profiler.enable');
+      await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+    }
     const start = performance.now();
     let failure;
     try {
@@ -23,8 +25,11 @@ process.once('message', async ({ mode, module, name }) => {
         ...nativeDiagnostic(error), ...nativeLocation(error) };
     }
     const ms = performance.now() - start;
-    const { result: coverage } = await session.post('Profiler.takePreciseCoverage');
-    await session.post('Profiler.stopPreciseCoverage'); session.disconnect();
+    let coverage = [];
+    if (session) {
+      ({ result: coverage } = await session.post('Profiler.takePreciseCoverage'));
+      await session.post('Profiler.stopPreciseCoverage'); session.disconnect();
+    }
     process.send({ status: failure ? 'fail' : 'pass', detail: failure, ms, coverage }, () => process.exit(0));
   } catch (error) {
     session?.disconnect();

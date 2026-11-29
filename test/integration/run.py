@@ -4,7 +4,7 @@ from html import unescape
 TARGET = os.environ.get("PENLIGHT_TARGET", "erlang")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 def run(cwd, args, expected=0, stdin=None):
-    result = subprocess.run(['gleam', 'run', '--target', TARGET, '-m', 'penlight', '--', '--no-color', *args], cwd=cwd, text=True, input=stdin, capture_output=True)
+    result = subprocess.run(['gleam', 'run', '--target', TARGET, '-m', 'penlight', '--', '--no-color','--coverage','--html','coverage/index.html', *args], cwd=cwd, text=True, input=stdin, capture_output=True)
     assert result.returncode == expected, (args, result.returncode, result.stdout, result.stderr)
     return result.stdout + result.stderr
 with tempfile.TemporaryDirectory(prefix='penlight-integration-') as temp:

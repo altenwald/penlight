@@ -9,7 +9,9 @@ def escape(value):
     return html.escape(str(value)).replace("|", "&#124;").replace("\n", " ")
 
 
-def coverage(modules):
+def coverage(modules, enabled=True):
+    if not enabled:
+        return "Disabled"
     counts = [count for module in modules for count in module["lines"].values()]
     hit = sum(count > 0 for count in counts)
     total = len(counts)
@@ -32,7 +34,7 @@ def render(path):
         else:
             passed = sum(t["status"] == "pass" for t in data["tests"])
             failed = sum(t["status"] == "fail" for t in data["tests"])
-            print(f"| {target} | {passed} | {failed} | {coverage(data['coverage'])} | {run['code']} |")
+            print(f"| {target} | {passed} | {failed} | {coverage(data['coverage'], data.get('coverageEnabled', True))} | {run['code']} |")
         if run.get("error"):
             print(f"\n{target}: {escape(run['error'])}\n")
     print(f"\n**{model['differentTests']} tests with different outcomes or missing from one target.**\n")

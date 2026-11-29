@@ -1,3 +1,4 @@
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -11,7 +12,7 @@ function summary(data) {
   const counts = data.coverage.flatMap(m => Object.values(m.lines));
   const hit = counts.filter(c => c > 0).length;
   return { passed: data.tests.filter(t => t.status === 'pass').length, failed: data.tests.filter(t => t.status === 'fail').length,
-    hit, total: counts.length, pct: percent(hit, counts.length), duration: data.duration };
+    hit, total: counts.length, pct: data.coverageEnabled === false ? null : percent(hit, counts.length), duration: data.duration };
 }
 function diagnosticKey(t) {
   return t?.detail ? JSON.stringify([t.detail.message, t.detail.kind, t.detail.operator, t.detail.values]) : '';
@@ -39,9 +40,11 @@ async function backend(target, dir, o) {
   fs.mkdirSync(dir, { recursive: true });
   const jsonPath = path.join(dir, 'results.json');
   fs.rmSync(jsonPath, { force: true });
-  const args = ['run', '--target', target, '-m', 'penlight', '--', '--json', jsonPath, '--html', path.join(dir, 'index.html'),
+  const args = ['run', '--target', target, '-m', 'penlight', '--', '--no-config', '--no-compare', o.coverage ? '--coverage' : '--no-coverage', '--json', jsonPath,
     '--timeout', String(o.timeout), '--min-coverage', String(o.min), '--filter', o.filter];
-  if (!o.color) args.push('--no-color');
+  args.push(o.color ? '--color' : '--no-color');
+  if (o.html) args.push('--html', path.join(dir, 'index.html'));
+  else args.push('--no-html');
   console.log(`\n  ━━ ${labels[target]} ━━\n`);
   const { code, log } = await new Promise(resolve => {
     const proc = spawn('gleam', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -71,11 +74,12 @@ function terminal(model) {
   console.log('\n  ✦ PENLIGHT · ERLANG / NODE COMPARISON\n');
   for (const r of model.runs) {
     const s = summary(r.data);
-    console.log(`  ${labels[r.target]}: ${s ? `${s.passed} passed · ${s.failed} failed · ${s.pct.toFixed(1)}% (${s.hit}/${s.total} lines) · ${s.duration} ms` : 'unavailable'}`);
+    console.log(`  ${labels[r.target]}: ${s ? `${s.passed} passed · ${s.failed} failed · ${s.pct === null ? 'coverage disabled' : `${s.pct.toFixed(1)}% (${s.hit}/${s.total} lines)`} · ${s.duration} ms` : 'unavailable'}`);
   }
   console.log(`\n  ${model.differentTests} tests with different outcomes or missing from one backend`);
   if (model.diagnosticDifferences) console.log(`  ${model.diagnosticDifferences} failed tests with different diagnostics`);
   for (const t of model.tests.filter(t => t.different)) console.log(`    ${t.name}: Erlang ${t.erlang?.status ?? 'missing'} / Node ${t.javascript?.status ?? 'missing'}`);
+  if (!model.runs.some(r => r.data?.coverageEnabled)) return;
   console.log('\n  MODULE                           ERLANG                    NODE');
   for (const m of model.modules) console.log(`  ${m.source}\n    ${stats(m.erlang)}  /  ${stats(m.javascript)}${m.sourceChanged ? ' · source changed between runs' : ` · ${m.coverageDifferent.length} covered/uncovered differences · ${m.instrumentationDifferent.length} instrumentation differences`}`);
   console.log(`\n  ${note}\n`);
@@ -119,11 +123,11 @@ export function writeComparison(output, model) {
   }).join('');
   const runRows = model.runs.map(r => {
     const s = summary(r.data);
-    return `<tr><td>${labels[r.target]}</td>${s ? `<td>${s.passed}</td><td>${s.failed}</td><td>${s.pct.toFixed(1)}% <small>(${s.hit}/${s.total})</small></td><td>${s.duration} ms</td><td>${r.error ? 'Report error' : r.code ? 'Failed' : 'Passed'}</td>` : `<td colspan='5'>Unavailable — compilation or runtime error</td>`}</tr>`;
+    return `<tr><td>${labels[r.target]}</td>${s ? `<td>${s.passed}</td><td>${s.failed}</td><td>${s.pct === null ? 'Coverage disabled' : `${s.pct.toFixed(1)}% <small>(${s.hit}/${s.total})</small>`}</td><td>${s.duration} ms</td><td>${r.error ? 'Report error' : r.code ? 'Failed' : 'Passed'}</td>` : `<td colspan='5'>Unavailable — compilation or runtime error</td>`}</tr>`;
   }).join('');
   const errors = model.runs.filter(r => r.error).map(r => `<section class='backend-error'><h2>${labels[r.target]}</h2><p>${esc(r.error)}</p><details><summary>Backend log</summary><pre>${esc(r.log ?? '')}</pre></details></section>`).join('');
   const partial = model.runs.some(r => r.data?.tests.some(t => t.incompleteCoverage)) ? '<p role="status">Coverage excludes interrupted Node test processes; their partial counts could not be collected.</p>' : '';
-  const body = `<h1>${esc(model.package)}</h1><p>Erlang and Node.js comparison of the same test selection.</p><h2>Results</h2><div class='table-wrap'><table class='run-summary'><thead><tr><th>Backend</th><th>Passed</th><th>Failed</th><th>Coverage</th><th>Time</th><th>Run</th></tr></thead><tbody>${runRows}</tbody></table></div>${partial}<p><a href='${prefix}tests-1.html'>Compare ${model.tests.length} tests →</a> · ${model.differentTests} different outcomes</p><p class='compare-note'>Times are informational: Node includes isolated process startup; timing differences do not fail the comparison.</p>${errors}<h2 id='modules'>Coverage by module</h2><p class='compare-note'>${note}</p><div class='table-wrap'><table class='compare-table'><thead><tr><th>Module</th><th>Erlang</th><th>Node.js</th><th>Line differences</th></tr></thead><tbody>${moduleRows}</tbody></table></div>`;
+  const body = `<h1>${esc(model.package)}</h1><p>Erlang and Node.js comparison of the same test selection.</p><h2>Results</h2><div class='table-wrap'><table class='run-summary'><thead><tr><th>Backend</th><th>Passed</th><th>Failed</th><th>Coverage</th><th>Time</th><th>Run</th></tr></thead><tbody>${runRows}</tbody></table></div>${partial}<p><a href='${prefix}tests-1.html'>Compare ${model.tests.length} tests →</a> · ${model.differentTests} different outcomes</p><p class='compare-note'>Times are informational: Node includes isolated process startup; timing differences do not fail the comparison.</p>${errors}<h2 id='modules'>${model.runs.some(r => r.data?.coverageEnabled) ? 'Coverage by module' : 'Coverage disabled'}</h2><p class='compare-note'>${note}</p><div class='table-wrap'><table class='compare-table'><thead><tr><th>Module</th><th>Erlang</th><th>Node.js</th><th>Line differences</th></tr></thead><tbody>${moduleRows}</tbody></table></div>`;
   fs.writeFileSync(output, shell(model, 'Comparison', prefix, basename, body));
   fs.writeFileSync(path.join(dir, 'comparison.json'), JSON.stringify(model));
 }
@@ -156,14 +160,17 @@ async function tui(model) {
   } finally { rl.close(); }
 }
 export async function compare(o) {
-  const output = path.resolve(o.html), dir = output + '_files';
-  const runs = [];
-  for (const target of ['erlang', 'javascript']) runs.push(await backend(target, path.join(dir, target), o));
-  const model = merge(runs);
-  writeComparison(output, model);
-  if (o.json) { fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true }); fs.writeFileSync(o.json, JSON.stringify(model)); }
-  terminal(model);
-  console.log(`  Comparison HTML → ${o.html}\n`);
-  if (o.tui) await tui(model);
-  process.exitCode = runs.some(r => r.code > 1) ? 2 : runs.some(r => r.code !== 0) || model.differentTests > 0 ? 1 : 0;
+  const temporary = o.html ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'penlight-compare-'));
+  const output = o.html ? path.resolve(o.html) : null, dir = output ? output + '_files' : temporary;
+  try {
+    const runs = [];
+    for (const target of ['erlang', 'javascript']) runs.push(await backend(target, path.join(dir, target), o));
+    const model = merge(runs);
+    if (output) writeComparison(output, model);
+    if (o.json) { fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true }); fs.writeFileSync(o.json, JSON.stringify(model)); }
+    terminal(model);
+    if (output) console.log(`  Comparison HTML → ${o.html}\n`);
+    if (o.tui) await tui(model);
+    process.exitCode = runs.some(r => r.code > 1) ? 2 : runs.some(r => r.code !== 0) || model.differentTests > 0 ? 1 : 0;
+  } finally { if (temporary) fs.rmSync(temporary, { recursive: true, force: true }); }
 }

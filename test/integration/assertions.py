@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="penlight-assertions-") as folder:
     (p / 'src/fixture.gleam').write_text('pub fn value() { 1 }')
     (p / 'test/native_test.gleam').write_text(SOURCE)
     for target in ('erlang', 'javascript'):
-        r = subprocess.run(['gleam', 'run', '--target', target, '-m', 'penlight', '--', '--no-color', '--json', 'results.json'], cwd=p, text=True, capture_output=True, timeout=120)
+        r = subprocess.run(['gleam', 'run', '--target', target, '-m', 'penlight', '--', '--no-color', '--coverage', '--html', 'coverage/index.html', '--json', 'results.json'], cwd=p, text=True, capture_output=True, timeout=120)
         assert r.returncode == 1, (target, r.stdout, r.stderr)
         assert (p / 'results.json').exists(), (r.stdout, r.stderr)
         data = json.loads((p / 'results.json').read_text())

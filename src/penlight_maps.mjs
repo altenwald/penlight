@@ -16,9 +16,17 @@ function vlq(segment) {
   if (shift) throw Error('Truncated source-map segment');
   return values;
 }
-export function readModule(root, compiledRoot, source) {
+export function readModule(root, compiledRoot, source, required = true) {
   const relative = source.replace(/^(src|test)\//, '').replace(/\.gleam$/, '.mjs');
   const compiled = path.join(compiledRoot, relative);
+  if (!required) {
+    const text = fs.readFileSync(path.join(root, source), 'utf8');
+    let map = null;
+    try {
+      if (/^\/\/# sourceMappingURL=/m.test(fs.readFileSync(compiled, 'utf8'))) map = new SourceMap(JSON.parse(fs.readFileSync(compiled + '.map', 'utf8')));
+    } catch { /* Maps are optional without coverage. */ }
+    return { source, compiled, text, map, entries: [], lines: {} };
+  }
   if (!fs.existsSync(compiled + '.map')) throw Error(`Missing source map for ${source}. Set [javascript] source_maps = true in gleam.toml and rebuild.`);
   const map = JSON.parse(fs.readFileSync(compiled + '.map', 'utf8'));
   if (map.sources.length !== 1) throw Error(`Unsupported source map for ${source}: expected one original Gleam source`);
@@ -68,6 +76,7 @@ export function diagnostic(failure, tests) {
     if (!match) continue;
     const compiled = match[1].startsWith('file:') ? fileURLToPath(match[1]) : match[1];
     const module = tests.find(m => m.compiled === compiled); if (!module) continue;
+    if (!module.map) continue;
     const entry = module.map.findEntry(Number(match[2]) - 1, Number(match[3]) - 1);
     if (entry.originalLine !== undefined) locations.push({ module, line: entry.originalLine + 1 });
   }

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 def run(p, name, expected=0):
-    r=subprocess.run(['gleam','run','--target','javascript','-m','penlight','--','--no-color','--filter',name],cwd=p,text=True,capture_output=True)
+    r=subprocess.run(['gleam','run','--target','javascript','-m','penlight','--','--no-color','--coverage','--html','coverage/index.html','--filter',name],cwd=p,text=True,capture_output=True)
     assert r.returncode==expected,(r.stdout,r.stderr)
     return r.stdout+r.stderr
 

@@ -3,7 +3,7 @@ from pathlib import Path
 import json, subprocess, tempfile
 ROOT=Path(__file__).resolve().parents[2]
 def run(p,args=(),code=0,stdin=None,target='erlang'):
-    result=subprocess.run(['gleam','run','--target',target,'-m','penlight','--','--compare','--no-color',*args],cwd=p,input=stdin,text=True,capture_output=True,timeout=120)
+    result=subprocess.run(['gleam','run','--target',target,'-m','penlight','--','--compare','--no-color','--coverage','--html','coverage/index.html',*args],cwd=p,input=stdin,text=True,capture_output=True,timeout=120)
     assert result.returncode==code,(result.returncode,result.stdout,result.stderr)
     return result.stdout+result.stderr
 with tempfile.TemporaryDirectory(prefix='penlight-compare-') as temp:
@@ -44,6 +44,7 @@ pub fn coverage_test() { assert compare_fixture.choice(compare_fixture.flag()) >
     assert m['diagnosticDifferences']==1 and m['differentTests']==0,m
     out=run(p,['--filter','coverage_test']);m=model()
     assert m['differentTests']==0 and set(m['modules'][0]['coverageDifferent'])=={6,7},m['modules']
+    run(p,['--filter','same_test','--min-coverage','0.0000001'])
     out=run(p,['--filter','same_test','--min-coverage','100'],1)
     assert all(r['code']==1 for r in model()['runs'])
     # The Erlang entry point forwards terminal input to the Node coordinator.
