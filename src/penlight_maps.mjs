@@ -60,7 +60,8 @@ export function addCoverage(modules, reports) {
   }
 }
 export function diagnostic(failure, tests) {
-  const detail = { message: failure.message, ...('expected' in failure ? { expected: failure.expected, actual: failure.actual } : {}) };
+  const { stack, ...detail } = failure;
+  if (detail.file) return detail;
   const locations = [];
   for (const frame of (failure.stack ?? '').split('\n')) {
     const match = frame.match(/(?:\(|\s)((?:file:\/\/\/|\/|[A-Za-z]:[\\/]).*?\.mjs):(\d+):(\d+)\)?$/);

@@ -36,10 +36,10 @@ pub fn twice() -> Int {
     (p/'src/deep/math.gleam').write_text(source)
     (p/'src/unused.gleam').write_text('pub fn ignored() -> Int {\n  42\n}\n')
     (p/'test/deep/math_test.gleam').write_text('''import deep/math
-import penlight/should
-pub fn single_test() { should.equal(math.choose(True), 10) }
-pub fn twice_test() { should.equal(math.twice(), 20) }
-pub fn bad_test() { should.equal(math.choose(True), 99) }
+
+pub fn single_test() { assert math.choose(True) == 10 }
+pub fn twice_test() { assert math.twice() == 20 }
+pub fn bad_test() { assert math.choose(True) == 99 }
 ''')
     out=run(p,'single_test'); c=counts(p)
     assert c[4]==1 and c[5]==0 and c[9]==0,c
@@ -49,7 +49,7 @@ pub fn bad_test() { should.equal(math.choose(True), 99) }
     assert c[4]==2 and c[5]==0,c
     assert c[12]==1 and c[13]==1 and c[14]==1,c
     out=run(p,'bad_test',1)
-    assert 'test/deep/math_test.gleam:5' in out and 'expected: 99' in out and 'actual: 10' in out,out
+    assert 'test/deep/math_test.gleam:5' in out and 'right: 99' in out and 'left: 10' in out,out
     assert (p/'src/deep/math.gleam').read_text()==source
     (p/'gleam.toml').write_text(config.replace('source_maps = true','source_maps = false'))
     out=run(p,'single_test',2)

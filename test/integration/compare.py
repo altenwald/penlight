@@ -22,11 +22,12 @@ pub fn choice(flag: Bool) -> Int {
     (p/'src/backend.erl').write_text('-module(backend).\n-export([flag/0]).\nflag() -> true.\n')
     (p/'src/backend.mjs').write_text('export const flag = () => false;\n')
     (p/'test/compare_fixture_test.gleam').write_text('''import compare_fixture
-import penlight/should
-pub fn same_test() { should.equal(compare_fixture.choice(True), 10) }
-pub fn different_test() { should.is_true(compare_fixture.flag()) }
-pub fn same_failure_test() { should.equal(1, 2) }
-pub fn coverage_test() { should.greater_than(compare_fixture.choice(compare_fixture.flag()), 0) }
+
+pub fn same_test() { assert compare_fixture.choice(True) == 10 }
+pub fn different_test() { assert compare_fixture.flag() }
+pub fn same_failure_test() { let actual = 1 assert actual == 2 }
+pub fn diagnostic_difference_test() { assert compare_fixture.choice(compare_fixture.flag()) == 99 }
+pub fn coverage_test() { assert compare_fixture.choice(compare_fixture.flag()) > 0 }
 ''')
     def model():return json.loads((p/'coverage/index.html_files/comparison.json').read_text())
     out=run(p,['--filter','same_test']);m=model()
@@ -39,6 +40,8 @@ pub fn coverage_test() { should.greater_than(compare_fixture.choice(compare_fixt
     assert 'test/compare_fixture_test.gleam:4' in (p/'coverage/index.html_files/tests-1.html').read_text()
     out=run(p,['--filter','same_failure_test'],1);m=model()
     assert m['differentTests']==0 and all(r['code']==1 for r in m['runs'])
+    out=run(p,['--filter','diagnostic_difference_test'],1);m=model()
+    assert m['diagnosticDifferences']==1 and m['differentTests']==0,m
     out=run(p,['--filter','coverage_test']);m=model()
     assert m['differentTests']==0 and set(m['modules'][0]['coverageDifferent'])=={6,7},m['modules']
     out=run(p,['--filter','same_test','--min-coverage','100'],1)

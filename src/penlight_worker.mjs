@@ -1,3 +1,4 @@
+import { nativeDiagnostic, nativeLocation } from './penlight_diagnostic.mjs';
 import { Session } from 'node:inspector/promises';
 import { pathToFileURL } from 'node:url';
 Error.stackTraceLimit = 100;
@@ -19,7 +20,7 @@ process.once('message', async ({ mode, module, name }) => {
       await exports[name]();
     } catch (error) {
       failure = { message: String(error?.message ?? error), stack: String(error?.stack ?? ''),
-        ...(error?.penlightAssertion ? { expected: error.expected, actual: error.actual } : {}) };
+        ...nativeDiagnostic(error), ...nativeLocation(error) };
     }
     const ms = performance.now() - start;
     const { result: coverage } = await session.post('Profiler.takePreciseCoverage');

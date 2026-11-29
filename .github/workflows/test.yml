@@ -50,6 +50,7 @@ jobs:
       - run: python3 test/integration/run.py
         env:
           PENLIGHT_TARGET: javascript
+      - run: python3 test/integration/assertions.py
       - run: python3 test/integration/node_coverage.py
       - run: python3 test/integration/highlight.py
       - run: python3 test/integration/compare.py

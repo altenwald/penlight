@@ -13,19 +13,19 @@ with tempfile.TemporaryDirectory(prefix='penlight-integration-') as temp:
     (p/'gleam.toml').write_text(f'name = "fixture"\nversion = "0.1.0"\ntarget = "{TARGET}"\n[dependencies]\npenlight = {{ path = "{ROOT}" }}\n[javascript]\nsource_maps = true\n')
     (p/'src/fixture.gleam').write_text('pub fn branch(x: Bool) -> Int {\n  case x {\n    True -> 10\n    False -> 20\n  }\n}\n')
     (p/'test/fixture_test.gleam').write_text('''import fixture
-import penlight/should
-pub fn branch_test() { should.equal(fixture.branch(True), 10) }
-pub fn fail_test() { should.equal("<script>alert(1)</script>", "expected") }
+
+pub fn branch_test() { assert fixture.branch(True) == 10 }
+pub fn fail_test() { let actual = "<script>alert(1)</script>" assert actual == "expected" }
 @external(erlang, "timer", "sleep")
 @external(javascript, "./sleep.mjs", "sleep")
 fn sleep(ms: Int) -> Nil
 pub fn slow_test() { sleep(200) }
-fn helper() { should.equal(1, 2) }
+fn helper() { let actual = 1 assert actual == 2 }
 pub fn helper_failure_test() { helper() }
 pub fn panic_failure_test() { panic as "Native panic" }
 pub fn guarded_test() {
   let x = 2
-  case x { n if n > 1 -> should.equal(n, 2) _ -> should.fail("guard failed") }
+  case x { n if n > 1 -> { assert n == 2 } _ -> panic as "guard failed" }
 }
 ''')
     (p/'test/sleep.mjs').write_text('export function sleep(ms) { const end = Date.now() + ms; while(Date.now() < end) {} }')
@@ -49,12 +49,12 @@ pub fn guarded_test() {
     assert location('pub fn fail_test') in out
     assert location('pub fn fail_test') in html
     assert '_gleam_artefacts' not in html and 'penlight_ffi' not in html
-    assert "class='expected'" in html and "class='actual'" in html
-    assert 'expected:' in out and '&lt;script&gt;' in html and '<script>alert(1)</script>' not in html
+    assert "class='assertion-value'" in html and "<dt>left</dt>" in html
+    assert 'right:' in out and '&lt;script&gt;' in html and '<script>alert(1)</script>' not in html
     out=run(p,['--filter','slow_test','--timeout','10'],1)
     assert 'timed out after 10 ms' in out, out
     helper_out=run(p,['--filter','helper_failure_test'],1)
-    assert location('pub fn helper_failure_test') in helper_out, helper_out
+    assert location('fn helper()') in helper_out, helper_out
     panic_out=run(p,['--filter','panic_failure_test'],1)
     assert location('pub fn panic_failure_test') in panic_out and 'Native panic' in panic_out, panic_out
     run(p,['--filter','guarded_test'])

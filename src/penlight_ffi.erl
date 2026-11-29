@@ -1,26 +1,5 @@
 -module(penlight_ffi).
--export([main/0, fail/3, raises/1, raises_containing/2, matches/2, with_location/5]).
-
-fail(Message, Expected, Actual) ->
-    erlang:error(#{penlight_assertion => true, message => Message, expected => Expected, actual => Actual}).
-raises(F) ->
-    Outcome = try F(), returned catch C:R -> {raised,C,R} end,
-    case Outcome of returned -> fail(<<"Expected an exception">>, <<"exception">>, <<"returned normally">>); _ -> nil end.
-raises_containing(F, Text) ->
-    Outcome = try F(), returned catch C:R -> {raised,C,R} end,
-    case Outcome of
-        returned -> fail(<<"Expected an exception">>, Text, <<"returned normally">>);
-        {raised,_,Reason} ->
-            Actual = unicode:characters_to_binary(io_lib:format("~tp", [Reason])),
-            case binary:match(Actual,Text) of nomatch -> fail(<<"Exception text mismatch">>, Text, Actual); _ -> nil end
-    end.
-
-matches(Actual,Pattern) ->
-    case re:run(Actual,Pattern,[unicode]) of
-        {match,_} -> nil;
-        nomatch -> fail(<<"String should match regex">>,Pattern,Actual);
-        {error,E} -> error({invalid_regex,E})
-    end.
+-export([main/0, with_location/5]).
 
 main() ->
     try

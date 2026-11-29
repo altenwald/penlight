@@ -64,7 +64,7 @@ function paint(code, text, o) { return o.color ? `\x1b[${code}m${text}\x1b[0m` :
 function printDiagnostic(d, o) {
   if (d.file) console.log(`    ${d.file}:${d.line}\n    ${d.line} │ ${d.snippet}`);
   console.log(`    ${d.message}`);
-  if ('expected' in d) console.log(`    ${paint('32;1', 'expected:', o)} ${d.expected}\n    ${paint('31;1', '  actual:', o)} ${d.actual}`);
+  for (const { label, value } of d.values ?? []) console.log(`    ${paint('36;1', label + ':', o)} ${value}`);
 }
 function terminal(modules, o) {
   console.log('\n  COVERAGE  ·  executable Gleam lines\n');
@@ -140,7 +140,7 @@ async function run() {
   const duration = Math.round(performance.now() - start);
   if (o.json) {
     fs.mkdirSync(path.dirname(path.resolve(o.json)), { recursive: true });
-    fs.writeFileSync(o.json, JSON.stringify({ schema: 1, target: 'javascript', package: pkg, duration, minCoverage: o.min,
+    fs.writeFileSync(o.json, JSON.stringify({ schema: 2, target: 'javascript', package: pkg, duration, minCoverage: o.min,
       tests: results.map(({ coverage, ...test }) => test), coverage: modules.map(({ source, text, lines }) => ({ source, text, lines })) }));
   }
   terminal(modules, o);

@@ -14,7 +14,7 @@ function summary(data) {
     hit, total: counts.length, pct: percent(hit, counts.length), duration: data.duration };
 }
 function diagnosticKey(t) {
-  return t?.detail ? JSON.stringify([t.detail.message, t.detail.expected, t.detail.actual]) : '';
+  return t?.detail ? JSON.stringify([t.detail.message, t.detail.kind, t.detail.operator, t.detail.values]) : '';
 }
 export function merge(runs) {
   const [e, n] = runs.map(r => r.data);
@@ -31,7 +31,7 @@ export function merge(runs) {
     const instrumentationDifferent = sourceChanged ? [] : lines.filter(l => (erlang?.lines[l] !== undefined) !== (javascript?.lines[l] !== undefined));
     return { source, erlang, javascript, sourceChanged, coverageDifferent, instrumentationDifferent };
   });
-  return { schema: 1, mode: 'compare', package: e?.package ?? n?.package ?? 'Comparison', runs,
+  return { schema: 2, mode: 'compare', package: e?.package ?? n?.package ?? 'Comparison', runs,
     tests, modules, differentTests: tests.filter(t => t.different).length,
     diagnosticDifferences: tests.filter(t => t.diagnosticDifferent).length };
 }
@@ -56,7 +56,7 @@ async function backend(target, dir, o) {
   try {
     if (!fs.existsSync(jsonPath)) throw Error('The backend did not produce results. Check its compilation/runtime log.');
     data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-    if (data.schema !== 1 || data.target !== target || !Array.isArray(data.tests) || !Array.isArray(data.coverage)) throw Error('Invalid backend result schema');
+    if (data.schema !== 2 || data.target !== target || !Array.isArray(data.tests) || !Array.isArray(data.coverage)) throw Error('Invalid backend result schema');
   } catch (e) { error = e.message; data = null; }
   if (code > 1 && !error) error = 'The backend could not complete its report.';
   return { target, code: error ? 2 : code, data, error, log: error ? log : undefined };
